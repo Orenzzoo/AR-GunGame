@@ -19,7 +19,7 @@
     weapon: 'rifle', ammo: {}, reloadUntil: 0, switchUntil: 0, lastFire: 0, fireHeld: false,
     zoomOn: false, tracked: new Map(), testMode: false, camReady: false,
     gfx: store.getItem('arg_gfx') || 'med', vibrate: store.getItem('arg_vib') !== '0', bothFire: store.getItem('arg_both') !== '0',
-    action: null, lastBeep: 0, lastPhase: null, lastTick: 0, killfeed: []
+    practice: {}, action: null, lastBeep: 0, lastPhase: null, lastTick: 0, killfeed: []
   };
 
   /* ===================== helpers ===================== */
@@ -98,13 +98,13 @@
   fetch('join-url').then(r => r.text()).then(t => { $('joinUrl').textContent = t; }).catch(() => { $('joinUrl').textContent = location.origin; });
 
   $('gfx').value = S.gfx;
-  $('gfx').onchange = () => { S.gfx = $('gfx').value; store.setItem('arg_gfx', S.gfx); resize(); restartScanLoop(); };
+  $('gfx').onchange = () => { S.gfx = $('gfx').value; store.setItem('arg_gfx', S.gfx); resize(); restartScanLoop(); if (People.ready) startPeople(); };
   $('vibrateOpt').checked = S.vibrate;
   $('vibrateOpt').onchange = () => { S.vibrate = $('vibrateOpt').checked; store.setItem('arg_vib', S.vibrate ? '1' : '0'); };
   $('leftFireOpt').checked = S.bothFire;
   $('leftFireOpt').onchange = () => { S.bothFire = $('leftFireOpt').checked; store.setItem('arg_both', S.bothFire ? '1' : '0'); $('fireL').classList.toggle('hidden', !S.bothFire); };
   $('fireL').classList.toggle('hidden', !S.bothFire);
-  $('testCamBtn').onclick = () => { S.testMode = true; resetAmmo(); show('game'); $('exitTest').classList.remove('hidden'); toast('Test mode: point at a printed marker and shoot'); };
+  $('testCamBtn').onclick = () => { S.testMode = true; S.practice = {}; resetAmmo(); show('game'); $('exitTest').classList.remove('hidden'); toast('Test mode: point at a printed marker and shoot'); };
   $('exitTestBtn').onclick = () => { S.testMode = false; $('exitTest').classList.add('hidden'); route(); };
 
   const FIELDS = {
@@ -139,13 +139,19 @@
     $('myName').textContent = me.name;
     $('mySlot').textContent = me.slot;
     document.querySelectorAll('.mySlot2').forEach(e => { e.textContent = me.slot; });
+    const cp = $('colorPick');
+    if (cp.dataset.c !== me.color) {
+      cp.dataset.c = me.color;
+      cp.innerHTML = Object.entries(People.COLORS).map(([k, c]) => `<button class="swatch ${k === 'none' ? 'none' : ''} ${k === me.color ? 'on' : ''}" title="${c.name}" data-c="${k}" style="${k === 'none' ? '' : 'background:' + c.css}"></button>`).join('');
+      cp.querySelectorAll('button').forEach(b => { b.onclick = () => send({ t: 'setColor', color: b.dataset.c }); });
+    }
     if ($('myMarker').dataset.slot !== String(me.slot)) { $('myMarker').innerHTML = Markers.svg(me.slot); $('myMarker').dataset.slot = me.slot; }
     const mode = st.settings.mode, tm = CFG.MODES[mode].teams;
     $('modeTitle').textContent = CFG.MODES[mode].name;
     const A = st.players.filter(p => p.team === 'A'), B = st.players.filter(p => p.team === 'B');
     $('teamSizeLabel').textContent = tm ? `${A.length}v${B.length}` : `${st.players.length} players`;
     $('teamButtons').classList.toggle('hidden', !tm);
-    const row = (p) => `<div class="pl ${p.connected ? '' : 'off'} ${p.id === S.me ? 'me' : ''}"><span class="num">#${p.slot}</span>${esc(p.name)}${p.id === st.hostId ? '<span class="crown">HOST</span>' : ''}${isHost && p.id !== S.me ? `<button class="btn kick" data-kick="${p.id}">✕</button>` : ''}</div>`;
+    const row = (p) => `<div class="pl ${p.connected ? '' : 'off'} ${p.id === S.me ? 'me' : ''}"><span class="num">#${p.slot}</span><span class="dot" style="background:${(People.COLORS[p.color] || People.COLORS.none).css}"></span>${esc(p.name)}${p.id === st.hostId ? '<span class="crown">HOST</span>' : ''}${isHost && p.id !== S.me ? `<button class="btn kick" data-kick="${p.id}">✕</button>` : ''}</div>`;
     const pl = $('playerLists');
     pl.classList.toggle('single', !tm);
     pl.innerHTML = tm
@@ -197,8 +203,11 @@
         if (m.phase === 'prep') big(`ROUND ${st ? st.round : ''}<small>${roleLine()}</small>`, 4000);
         if (m.phase === 'live') { big('GO!', 1200); SFX.go(); vib(120); }
         break;
-      case 'hit':
+      case 'hit': {
         flashHit(m.hp <= 0); SFX.hit(); vib(20);
+        const v = byId(m.victim);
+        dmgNum(m.hp <= 0 ? 'KILL' : `-${m.dmg}`, v ? `${v.name} · ${m.hp} HP` : '', m.hp <= 0);
+      }
         break;
       case 'hurt': {
         const d = $('dmgFlash'); d.classList.add('on'); setTimeout(() => d.classList.remove('on'), 60);
@@ -309,11 +318,12 @@
     if (st.bomb && st.bomb.state === 'carried' && st.bomb.carrierId === S.me) role += ' · <span style="color:var(--accent)">💣 C4</span>';
     if (me.protectedUntil > t) role += ' · 🛡';
     role += ` · #${me.slot}`;
-    $('roleTag').innerHTML = role;
+    $('roleTag').innerHTML = role.replace(/^ · /, '');
 
     // dead overlay
     const showDead = !me.alive && ['live', 'roundEnd'].includes(st.phase);
     $('dead').classList.toggle('hidden', !showDead);
+    Guns.visible(!showDead && !(S.zoomOn && S.weapon === 'sniper'));
     if (showDead) $('deadTimer').textContent = s.mode === 'bomb' ? 'Wait for the next round' : (me.respawnAt ? `Respawn in ${Math.max(0, Math.ceil((me.respawnAt - t) / 1000))}s` : '');
     updateAmmo();
     updateBombBtn();
@@ -368,6 +378,7 @@
     if (!W[name]) return;
     S.weapon = name; S.switchUntil = Date.now() + (silent ? 0 : 350); S.reloadUntil = 0;
     if (W[name].zoom <= 1) setZoom(false);
+    Guns.show(name);
     send({ t: 'weapon', weapon: name });
     updateAmmo();
     if (!silent) { SFX.reload(); toast(W[name].name, 800); }
@@ -380,7 +391,7 @@
   function reload() {
     const w = W[S.weapon];
     if (S.reloadUntil > Date.now() || S.ammo[S.weapon] === w.mag) return;
-    S.reloadUntil = Date.now() + w.reloadMs; SFX.reload();
+    S.reloadUntil = Date.now() + w.reloadMs; SFX.reload(); Guns.reload(w.reloadMs);
     const weapon = S.weapon;
     setTimeout(() => { if (S.weapon === weapon && S.reloadUntil && Date.now() >= S.reloadUntil - 20) { S.ammo[weapon] = w.mag; S.reloadUntil = 0; updateAmmo(); } }, w.reloadMs);
     updateAmmo();
@@ -393,6 +404,29 @@
     S.zoomOn = on;
     $('cam').style.transform = `scale(${zoomLevel()})`;
     $('scope').classList.toggle('hidden', !(on && S.weapon === 'sniper'));
+    Guns.visible(!(on && S.weapon === 'sniper'));
+  }
+
+  function dmgNum(text, sub, kill) {
+    const d = document.createElement('div');
+    d.className = 'dmgnum' + (kill ? ' kill' : '');
+    d.style.left = (SW / 2 + (Math.random() * 60 - 30)) + 'px';
+    d.style.top = (SH / 2 - 70) + 'px';
+    d.innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : '');
+    $('dmgNums').appendChild(d);
+    setTimeout(() => d.remove(), 850);
+  }
+  // Test mode: practice health on whoever you hit, so you can see damage without starting a game.
+  function practiceHit(hit, weapon) {
+    const w = W[weapon];
+    const dmg = Math.round(w.spread ? w.minDmg + (w.dmg - w.minDmg) * hit.range : w.dmg);
+    const hp = Math.max(0, (S.practice[hit.slot] != null ? S.practice[hit.slot] : 100) - dmg);
+    S.practice[hit.slot] = hp;
+    const p = bySlot(hit.slot);
+    const name = p ? p.name : `#${hit.slot}`;
+    flashHit(hp <= 0); hp <= 0 ? SFX.kill() : SFX.hit();
+    dmgNum(hp <= 0 ? 'ELIMINATED' : `-${dmg}`, `${name} · ${hp} HP (practice)`, hp <= 0);
+    if (hp <= 0) setTimeout(() => { S.practice[hit.slot] = 100; }, 2500);
   }
 
   function canFire() {
@@ -413,12 +447,22 @@
     vib(w.dmg >= 90 ? 40 : 12);
     const mz = $('muzzle'); mz.classList.add('on'); setTimeout(() => mz.classList.remove('on'), 50);
     if (S.ammo[S.weapon] === 0) setTimeout(reload, 250);
+    Guns.fire();
     const weapon = S.weapon;
-    const res = await scan(true);
-    const hit = res && hitTest(res.markers, W[weapon].tol);
-    if (!hit || hit.id === CFG.C4_MARKER) return;
-    if (S.testMode) { flashHit(false); SFX.hit(); const p = bySlot(hit.id); toast(`Hit marker #${hit.id}${p ? ' (' + esc(p.name) + ')' : ''}`, 900); return; }
-    send({ t: 'shot', target: hit.id, range: +hit.range.toFixed(2) });
+    // fresh look at the frame: markers (worker) and people (AI) at the moment of the shot
+    const [res] = await Promise.all([scan(true), Date.now() - People.t > 180 ? People.detect(video, PEOPLE_W[S.gfx]) : null]);
+    if (People.ready) labelPeople();
+    const markers = res ? res.markers : [];
+    const boxes = Date.now() - People.t < 600 ? People.boxes : [];
+    const hit = resolveTarget(markers, boxes, weapon);
+    if (!hit) return;                                   // missed everyone
+    if (!hit.slot) {                                    // hit a person, but who?
+      flashHit(false); SFX.hit();
+      dmgNum('HIT', 'who? wear a marker / set shirt colours');
+      return;
+    }
+    if (S.testMode) { practiceHit(hit, weapon); return; }
+    send({ t: 'shot', target: hit.slot, range: +hit.range.toFixed(2) });
   }
 
   let autoTimer = 0;
@@ -523,6 +567,7 @@
       await video.play().catch(() => {});
       S.camReady = true;
       restartScanLoop();
+      People.load().then(startPeople);
     } catch (e) {
       const msg = (e && e.message === 'insecure') || !window.isSecureContext
         ? 'Camera blocked: open the game with https:// (accept the certificate warning).'
@@ -630,6 +675,100 @@
     return { x: SW / 2 + (p.x - vw / 2) * k, y: SH / 2 + (p.y - vh / 2) * k };
   }
 
+  /* ---------- who is who: markers + people + shirt colours ---------- */
+  function freshMarkers() {
+    const t = Date.now(), out = [];
+    for (const [id, m] of S.tracked) if (t - m.t <= 450) out.push({ id, corners: m.corners });
+    return out;
+  }
+  // Players you could damage: alive, not you, not a teammate (unless friendly fire is on).
+  function enemies() {
+    const st = S.state, me = meP();
+    if (!st) return [];
+    if (S.testMode) return st.players.filter(p => p.id !== S.me);
+    return st.players.filter(p => p.id !== S.me && p.alive && !(teamMode() && me && p.team === me.team && !st.settings.friendlyFire));
+  }
+  // Decide which player a detected person is.
+  function whoIsBox(box, markers, vw) {
+    const padX = box.w * 0.1, padY = box.h * 0.05;
+    for (const m of markers) {
+      if (m.id === CFG.C4_MARKER) continue;
+      const ce = centroid(m.corners);
+      if (ce.x > box.x - padX && ce.x < box.x + box.w + padX && ce.y > box.y - padY && ce.y < box.y + box.h + padY) return { slot: m.id, how: 'marker' };
+    }
+    const color = People.shirtColor(box, vw);
+    const list = enemies();
+    if (color) {
+      const same = list.filter(p => p.color === color);
+      if (same.length === 1) return { slot: same[0].slot, how: 'shirt', color };
+    }
+    if (!S.testMode && list.length === 1) return { slot: list[0].slot, how: 'only', color };
+    return { slot: null, how: 'unknown', color };
+  }
+  // Person under the crosshair (smallest box wins when people overlap).
+  function personAt(boxes, weapon) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!boxes || !vw) return null;
+    const cx = vw / 2, cy = vh / 2, grow = weapon === 'shotgun' ? 0.12 : (weapon === 'sniper' ? -0.12 : -0.04);
+    let best = null;
+    for (const b of boxes) {
+      const gx = b.w * grow;
+      if (cx < b.x - gx || cx > b.x + b.w + gx || cy < b.y || cy > b.y + b.h) continue;
+      if (!best || b.w * b.h < best.w * best.h) best = b;
+    }
+    return best;
+  }
+  // Everything the shot could have hit, best evidence first.
+  function resolveTarget(markers, boxes, weapon) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const m = hitTest(markers, W[weapon].tol);
+    if (m && m.id !== CFG.C4_MARKER) return { slot: m.id, how: 'marker', range: m.range };
+    const box = personAt(boxes, weapon);
+    if (!box) return null;
+    const who = box.who || whoIsBox(box, markers, vw);
+    return { slot: who.slot, how: who.how, color: who.color, range: Math.max(0, Math.min(1, (box.h / vh - 0.2) / 0.6)), box };
+  }
+  // Label every detected person once per AI pass (shirt colour reads pixels, so not every frame).
+  function labelPeople() {
+    const vw = video.videoWidth, markers = freshMarkers();
+    for (const b of People.boxes) b.who = whoIsBox(b, markers, vw);
+    // Two people in the same shirt colour: the colour can't tell them apart, so neither counts.
+    const n = {};
+    for (const b of People.boxes) if (b.who.how === 'shirt') n[b.who.slot] = (n[b.who.slot] || 0) + 1;
+    for (const b of People.boxes) if (b.who.how === 'shirt' && n[b.who.slot] > 1) b.who = { slot: null, how: 'unknown', color: b.who.color };
+  }
+
+  function playerHp(p) {
+    if (S.testMode) return S.practice[p.slot] != null ? S.practice[p.slot] : 100;
+    return p.alive ? p.hp : 0;
+  }
+  function colorFor(p) {
+    const me = meP();
+    if (!p) return '#ffffff';
+    if (!S.testMode && !p.alive) return '#777';
+    if (p.id === S.me) return '#888';
+    if (!S.testMode && teamMode() && me && p.team === me.team) return CFG.TEAM_COLORS[p.team];
+    return '#ff3b3b';
+  }
+  function tag(x, y, label, color, hp) {
+    ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(label, x, y); ctx.fillStyle = color; ctx.fillText(label, x, y);
+    if (hp != null) {
+      const bw = 54; ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.fillRect(x - bw / 2, y + 5, bw, 6);
+      ctx.fillStyle = hp > 30 ? color : '#ff3b3b'; ctx.fillRect(x - bw / 2, y + 5, bw * Math.max(0, hp) / 100, 6);
+      ctx.font = '700 10px system-ui, sans-serif'; ctx.lineWidth = 2; ctx.strokeText(`${Math.max(0, Math.round(hp))} HP`, x, y + 22); ctx.fillStyle = '#fff'; ctx.fillText(`${Math.max(0, Math.round(hp))} HP`, x, y + 22);
+    }
+  }
+  function brackets(x0, y0, x1, y1, color, width, len) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+    const L = Math.min(len, (x1 - x0) / 3, (y1 - y0) / 3);
+    ctx.moveTo(x0, y0 + L); ctx.lineTo(x0, y0); ctx.lineTo(x0 + L, y0);
+    ctx.moveTo(x1 - L, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + L);
+    ctx.moveTo(x1, y1 - L); ctx.lineTo(x1, y1); ctx.lineTo(x1 - L, y1);
+    ctx.moveTo(x0 + L, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - L);
+    ctx.stroke();
+  }
+
   function draw() {
     requestAnimationFrame(draw);
     if (!document.body.classList.contains('in-game')) return;
@@ -641,65 +780,93 @@
     if (!vw) return;
     const k = Math.max(SW / vw, SH / vh) * zoomLevel();
     const t = Date.now();
-    const st = S.state, me = meP();
-    const live = [];
-    for (const [id, m] of S.tracked) {
-      if (t - m.t > 450) { if (t - m.t > 2000) S.tracked.delete(id); continue; }
-      live.push({ id, corners: m.corners });
+    for (const [id, m] of S.tracked) if (t - m.t > 2000) S.tracked.delete(id);
+    const live = freshMarkers();
+    const labelled = new Set();
+
+    // 1) people found by the AI
+    const peopleFresh = t - People.t < 650 ? People.boxes : [];
+    for (const b of peopleFresh) {
+      const a = v2s({ x: b.x, y: b.y }, vw, vh, k), z = v2s({ x: b.x + b.w, y: b.y + b.h }, vw, vh, k);
+      const p = b.who && b.who.slot ? bySlot(b.who.slot) : null;
+      const color = p ? colorFor(p) : 'rgba(255,255,255,.85)';
+      brackets(a.x, a.y, z.x, z.y, color, p ? 3 : 2, 26);
+      const label = p ? (b.who.how === 'shirt' ? `${p.name} 👕` : p.name) : 'PERSON ?';
+      tag((a.x + z.x) / 2, Math.max(16, a.y - 22), label, color, p ? playerHp(p) : null);
+      if (p) labelled.add(p.slot);
+    }
+    // 2) markers (players, C4)
+    for (const m of live) {
       const pts = m.corners.map(p => v2s(p, vw, vh, k));
       const ce = centroid(pts);
-      const p = bySlot(id);
-      let color = '#ffffff', label = `#${id}`;
-      if (id === CFG.C4_MARKER) { color = '#ffb020'; label = 'C4'; }
-      else if (p) {
-        label = p.name;
-        if (S.testMode) color = '#ffffff';
-        else if (p.id === S.me) color = '#888';
-        else if (teamMode() && me && p.team === me.team) color = CFG.TEAM_COLORS[p.team];
-        else color = '#ff3b3b';
-        if (!p.alive) color = '#666';
-      }
-      // corner brackets
+      const p = bySlot(m.id);
+      const color = m.id === CFG.C4_MARKER ? '#ffb020' : colorFor(p);
       const size = Math.max(14, Math.hypot(pts[0].x - pts[2].x, pts[0].y - pts[2].y) * 0.75);
-      const half = size * 0.9, br = size * 0.35;
-      ctx.strokeStyle = color; ctx.lineWidth = 3;
-      ctx.beginPath();
-      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        const x = ce.x + sx * half, y = ce.y + sy * half;
-        ctx.moveTo(x, y - sy * br); ctx.lineTo(x, y); ctx.lineTo(x - sx * br, y);
-      }
-      ctx.stroke();
-      // label + health bar
-      ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
-      const ly = ce.y - half - 18;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(label, ce.x, ly); ctx.fillStyle = color; ctx.fillText(label, ce.x, ly);
-      if (p && !S.testMode) {
-        const bw = 46; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(ce.x - bw / 2, ly + 5, bw, 5);
-        ctx.fillStyle = color; ctx.fillRect(ce.x - bw / 2, ly + 5, bw * (p.alive ? p.hp : 0) / 100, 5);
-      }
+      const half = size * 0.9;
+      brackets(ce.x - half, ce.y - half, ce.x + half, ce.y + half, color, 3, size * 0.35);
+      if (m.id === CFG.C4_MARKER) tag(ce.x, ce.y - half - 10, 'C4', color, null);
+      else if (!labelled.has(m.id)) tag(ce.x, ce.y - half - 18, p ? p.name : `#${m.id}`, color, p ? playerHp(p) : null);
     }
-    // crosshair colour = what you are aiming at right now
-    const hit = hitTest(live, W[S.weapon].tol);
+
+    // crosshair colour = what you would hit right now
     const ch = $('crosshair'), tn = $('targetName');
     ch.className = ''; tn.textContent = '';
-    if (hit) {
-      if (hit.id === CFG.C4_MARKER) { ch.className = 'bomb'; tn.textContent = 'C4'; tn.style.color = '#ffb020'; }
-      else {
-        const p = bySlot(hit.id);
-        const friend = p && teamMode() && me && p.team === me.team && !S.testMode;
-        ch.className = friend ? 'friend' : 'enemy';
-        tn.textContent = p ? p.name : `#${hit.id}`;
-        tn.style.color = friend ? CFG.TEAM_COLORS[p.team] : '#ff4d4d';
-      }
+    const cm = hitTest(live, W[S.weapon].tol);
+    if (cm && cm.id === CFG.C4_MARKER) { ch.className = 'bomb'; tn.textContent = 'C4'; tn.style.color = '#ffb020'; return; }
+    let slot = cm ? cm.id : null, unknown = false;
+    if (!slot) {
+      const box = personAt(peopleFresh, S.weapon);
+      if (box) { if (box.who && box.who.slot) slot = box.who.slot; else unknown = true; }
     }
+    if (slot) {
+      const p = bySlot(slot), me = meP();
+      const friend = p && teamMode() && me && p.team === me.team && !S.testMode;
+      ch.className = friend ? 'friend' : 'enemy';
+      tn.textContent = p ? p.name : `#${slot}`;
+      tn.style.color = friend ? CFG.TEAM_COLORS[p.team] : '#ff4d4d';
+    } else if (unknown) { ch.className = 'enemy'; tn.textContent = 'PERSON'; tn.style.color = '#ffffff'; }
   }
   requestAnimationFrame(draw);
+
+  /* ---------- AI loop ---------- */
+  const PEOPLE_HZ = { low: 2, med: 4, high: 6 }, PEOPLE_W = { low: 256, med: 320, high: 416 };
+  let peopleTimer = 0;
+  function startPeople() {
+    clearInterval(peopleTimer);
+    peopleTimer = setInterval(async () => {
+      if (!document.body.classList.contains('in-game') || document.hidden) return;
+      if (await People.detect(video, PEOPLE_W[S.gfx])) labelPeople();
+    }, 1000 / PEOPLE_HZ[S.gfx]);
+  }
+  function aiStatus() {
+    const a = $('aiStatus');
+    if (People.failed) a.textContent = 'AI person detection off (markers only)';
+    else if (!People.ready) a.textContent = 'Loading AI person detection…';
+    else a.textContent = `AI ${People.backend} ${Math.round(People.ms)} ms · ${People.boxes.length} people`;
+  }
+  setInterval(aiStatus, 500);
 
   /* ===================== fake camera (?fake=1) for laptop testing ===================== */
   function fakeStream() {
     const c = document.createElement('canvas'); c.width = 960; c.height = 540;
     const x = c.getContext('2d');
     const t0 = performance.now();
+    // ?fake=photo&img=URL : pan slowly across a photo of real people (tests the AI person detection)
+    if (params.get('fake') === 'photo') {
+      const img = new Image(); img.src = params.get('img') || '_local/people-test.jpg';
+      const sx = +(params.get('sx') || 0), sy = +(params.get('sy') || 0), sw = +(params.get('sw') || 0), sh = +(params.get('sh') || 0);
+      (function photo() {
+        if (img.complete && img.naturalWidth) {
+          const W0 = sw || img.naturalWidth, H0 = sh || img.naturalHeight;
+          const scale = 540 / H0, w = W0 * scale;
+          const pan = (Math.sin((performance.now() - t0) / 1000 * 0.25) * 0.5 + 0.5) * Math.max(0, w - 960);
+          x.fillStyle = '#000'; x.fillRect(0, 0, 960, 540);
+          x.drawImage(img, sx, sy, W0, H0, -pan, 0, w, 540);
+        }
+        requestAnimationFrame(photo);
+      })();
+      return c.captureStream(30);
+    }
     function frame() {
       const t = (performance.now() - t0) / 1000;
       const g = x.createLinearGradient(0, 0, 0, 540); g.addColorStop(0, '#6b7b8c'); g.addColorStop(0.62, '#8a8f86'); g.addColorStop(0.63, '#5b5346'); g.addColorStop(1, '#3d372e');
@@ -729,6 +896,7 @@
   }
 
   /* ===================== boot ===================== */
+  Guns.show(S.weapon);
   if (S.name && params.has('auto')) $('joinBtn').click();
   if ('serviceWorker' in navigator) { /* no offline cache on purpose: always fresh from the host */ }
 })();

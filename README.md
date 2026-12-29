@@ -14,7 +14,15 @@ Real-world laser tag through your phone cameras. Everyone joins over one phone's
 
 ## How it works
 
-Each player wears a printed **marker** (a black-and-white square, number 1–20) on the chest and back. The phone camera reads the markers live, so the screen shows a name tag and health bar on every player it sees (red = enemy, blue = teammate). When you shoot, the phone checks which marker is under the crosshair and tells the game server. The server decides damage, kills and rounds, so every phone sees the same game.
+The camera finds **people** with an on-device AI (TensorFlow.js COCO-SSD, runs offline from the host) and draws a box, name and **health bar** on each one. You hit someone by having the crosshair anywhere on their body. To know **who** you hit, the game uses, in this order:
+
+1. **A printed marker** on that person (black-and-white square, number 1–20, chest and back). Most reliable.
+2. **Shirt colour**: everyone picks their shirt colour in the lobby. If exactly one enemy wears that colour, it's them. Works best when everyone wears a different, strong colour.
+3. **Only one enemy left** (1v1, or one survivor): it's them.
+
+If the game sees a person but can't tell who, the hit shows **"HIT · who?"** and does no damage. The phone tells the game server who was hit; the server decides damage, kills and rounds, so every phone sees the same game.
+
+You see your gun at the bottom of the screen, with recoil, a muzzle flash and a reload animation.
 
 It is a web app: **nothing to install on the phones**, just open a link in Chrome (Android) or Safari (iPhone).
 
@@ -72,8 +80,11 @@ iPhones can join any game but cannot host.
    - **Android Chrome**: *Advanced* → *Proceed to … (unsafe)*
    - **iPhone Safari**: *Show Details* → *visit this website* → *Visit Website*
 4. Type your name, tap **JOIN**, allow the **camera**.
-5. The lobby shows **your marker number**: wear that one. (Tap *Change marker #* if you grabbed a different sheet.)
-6. Tap **Test camera & markers** and aim at a printed marker to check it works.
+5. Tap your **shirt colour** in the lobby (red, blue, green…). Give everyone a different colour if you can.
+6. The lobby shows **your marker number**: wear that one if you printed markers. (Tap *Change marker #* if you grabbed a different sheet.)
+7. Tap **Test camera & markers** and shoot at a friend: you'll see practice damage (`-22 · Ben · 78 HP`). Test mode never counts in a real game.
+
+**Damage only counts after the host taps START.** Your friend must have joined the game too, or the game can't know who they are.
 
 ### 4. Start
 The first person in is the **host** (crown). The host picks the mode and settings, can shuffle teams, and taps **START**. Players tap *Join RED / Join BLUE* for teams.
@@ -114,6 +125,8 @@ All timings are host settings.
 ---
 
 ## Tips for good hits
+- The first time, the phone downloads the AI (18 MB) from the host; after that it's cached. The top-left shows `AI webgl 20 ms · 2 people` when it's running.
+- Strong, different shirt colours (red / blue / yellow / green) beat grey, black and white, which many people wear.
 - **Light matters**: outdoors in daylight or a bright room works best. Avoid strong backlight.
 - **Graphics: High** reads markers from further away; Low saves battery on old phones.
 - Range is roughly **8–12 m with an A4 marker in good light** at High. That's an estimate from camera resolution, not a measurement: test it with *Test camera & markers* and adjust.
@@ -147,12 +160,14 @@ server/game.js       all game rules (modes, damage, rounds, C4), server-authorit
 public/index.html    the phone app (one page)
 public/js/app.js     camera, AR overlay, shooting, HUD, lobby
 public/js/detector-worker.js   marker detection in a background thread
+public/js/people.js  AI person detection + shirt colour
+public/js/guns.js    first-person gun drawings and animations
 public/js/config.js  weapons, modes, default settings (shared by server and phones)
 public/markers.html  printable markers
-public/vendor/       js-aruco2 marker detector (MIT) + OpenCV 4x4 dictionary (BSD)
+public/vendor/       js-aruco2 marker detector (MIT), OpenCV 4x4 dictionary (BSD), TensorFlow.js + COCO-SSD model (Apache-2.0)
 test/                detection, rules and network tests; bots
 ```
 Run all tests with `npm test`.
 
 ## Credits
-Marker detection: [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (MIT), dictionary from OpenCV (BSD-3). Two small changes to the detector so far-away markers are found are marked `AR Gun Game patch` in `public/vendor/aruco.js`.
+Person detection: [TensorFlow.js](https://github.com/tensorflow/tfjs) and [COCO-SSD](https://github.com/tensorflow/tfjs-models/tree/master/coco-ssd) (Apache-2.0). Marker detection: [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (MIT), dictionary from OpenCV (BSD-3). Two small changes to the detector so far-away markers are found are marked `AR Gun Game patch` in `public/vendor/aruco.js`.

@@ -10,6 +10,7 @@ const WebSocket = require('ws');
 const N = +process.argv[2] || 3;
 const base = (process.argv[3] || 'https://localhost:8443').replace(/^http/, 'ws') + '/ws';
 const NAMES = ['Viper', 'Ghost', 'Nova', 'Blaze', 'Echo', 'Rook', 'Kilo', 'Sable', 'Jinx', 'Onyx', 'Raven', 'Tango'];
+const COLORS = ['blue', 'gray', 'black', 'red', 'green', 'white', 'yellow', 'purple', 'orange', 'pink'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 function bot(i) {
@@ -20,7 +21,7 @@ function bot(i) {
   ws.on('open', () => send({ t: 'hello', name, bot: true }));
   ws.on('message', (d) => {
     const m = JSON.parse(d);
-    if (m.t === 'welcome') { me = m.you; console.log(`${name} joined as marker #${m.slot}`); }
+    if (m.t === 'welcome') { me = m.you; send({ t: 'setColor', color: COLORS[i % COLORS.length] }); console.log(`${name} joined as marker #${m.slot}, shirt ${COLORS[i % COLORS.length]}`); }
     if (m.t === 'state') st = m;
   });
   ws.on('close', () => { console.log(`${name} disconnected`); setTimeout(() => bot(i), 2000); });

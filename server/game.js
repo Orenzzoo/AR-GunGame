@@ -10,6 +10,7 @@ const CFG = require('../public/js/config.js');
 const now = () => Date.now();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const randomPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const COLORS = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'white', 'gray', 'black'];
 
 class Game {
   constructor(opts = {}) {
@@ -53,7 +54,7 @@ class Game {
         token: crypto.randomBytes(12).toString('hex'),
         name, slot, team: this.smallerTeam(),
         hp: CFG.HP, alive: this.phase === 'lobby', kills: 0, deaths: 0, plants: 0, defuses: 0,
-        weapon: this.settings.allowedWeapons[0], connected: true,
+        weapon: this.settings.allowedWeapons[0], connected: true, color: 'none',
         respawnAt: 0, protectedUntil: 0, lastShotAt: 0,
         plantStartAt: 0, defuseStartAt: 0, lastSeen: now()
       };
@@ -121,6 +122,9 @@ class Game {
             ![...this.players.values()].some(q => q.slot === s)) p.slot = s;
         break;
       }
+      case 'setColor':
+        if (COLORS.includes(msg.color)) p.color = msg.color;
+        break;
       case 'settings': if (isHost && this.phase === 'lobby') this.applySettings(msg.settings || {}); break;
       case 'shuffle': if (isHost && this.phase === 'lobby') this.shuffleTeams(); break;
       case 'kick': if (isHost && msg.id && msg.id !== id) { this.players.delete(msg.id); this.sendTo(msg.id, { t: 'kicked' }); this.sockets.delete(msg.id); } break;
@@ -446,7 +450,7 @@ class Game {
       players: [...this.players.values()].map(p => ({
         id: p.id, name: p.name, slot: p.slot, team: p.team, hp: p.hp, alive: p.alive,
         kills: p.kills, deaths: p.deaths, plants: p.plants, defuses: p.defuses,
-        weapon: p.weapon, connected: p.connected, respawnAt: p.respawnAt, protectedUntil: p.protectedUntil
+        weapon: p.weapon, color: p.color, connected: p.connected, respawnAt: p.respawnAt, protectedUntil: p.protectedUntil
       }))
     };
   }
