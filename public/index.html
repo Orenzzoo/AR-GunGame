@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>AR Gun Game</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============ JOIN ============ -->
+<section id="join" class="screen active">
+  <div class="card center">
+    <h1 class="logo">AR<span>GUN</span>GAME</h1>
+    <p class="muted">Real-world laser tag through your phone camera.</p>
+    <input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="off">
+    <button id="joinBtn" class="btn big primary">JOIN GAME</button>
+    <p id="joinMsg" class="muted small"></p>
+    <a class="small link" href="markers.html" target="_blank">Print the markers</a>
+  </div>
+</section>
+
+<!-- ============ LOBBY ============ -->
+<section id="lobby" class="screen">
+  <div class="lobby-wrap">
+    <header class="lobby-head">
+      <h1 class="logo small">AR<span>GUN</span>GAME</h1>
+      <div id="netStatus" class="pill">connecting…</div>
+    </header>
+
+    <div class="card you-card">
+      <div id="myMarker" class="marker-thumb"></div>
+      <div>
+        <div class="muted small">You are</div>
+        <div class="you-name"><span id="myName"></span> · <b>Marker #<span id="mySlot"></span></b></div>
+        <div class="muted small">Tape marker #<span class="mySlot2"></span> on your chest AND back. <a class="link" href="markers.html" target="_blank">Print</a></div>
+        <div class="row gap">
+          <button class="btn tiny" id="renameBtn">Rename</button>
+          <button class="btn tiny" id="slotBtn">Change marker #</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <h2 id="modeTitle">Team Deathmatch</h2>
+        <span id="teamSizeLabel" class="pill big-pill">1v1</span>
+      </div>
+      <div id="teamButtons" class="row gap">
+        <button class="btn team-a" data-team="A">Join RED</button>
+        <button class="btn team-b" data-team="B">Join BLUE</button>
+      </div>
+      <div id="playerLists" class="player-lists"></div>
+      <p id="settingsSummary" class="muted small"></p>
+    </div>
+
+    <div id="hostPanel" class="card hidden">
+      <h2>Host settings</h2>
+      <label>Mode
+        <select id="setMode">
+          <option value="ffa">Free For All</option>
+          <option value="tdm">Team Deathmatch (2v2 … 5v5)</option>
+          <option value="bomb">C4 Bomb: plant / defuse</option>
+        </select>
+      </label>
+      <div class="grid2" id="setFields"></div>
+      <div class="row wrap gap" id="setWeapons"></div>
+      <label class="check"><input type="checkbox" id="setFF"> Friendly fire</label>
+      <div class="row gap">
+        <button class="btn" id="shuffleBtn">Shuffle teams</button>
+        <button class="btn big primary grow" id="startBtn">START</button>
+      </div>
+    </div>
+    <p id="waitHost" class="muted center small">Waiting for the host to start…</p>
+
+    <div class="card invite">
+      <img id="qrImg" alt="QR code">
+      <div>
+        <h2>Invite</h2>
+        <p class="muted small">Same hotspot / Wi-Fi, then scan or open:</p>
+        <code id="joinUrl"></code>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>This phone</h2>
+      <label>Graphics
+        <select id="gfx">
+          <option value="low">Low (old phones, saves battery)</option>
+          <option value="med">Medium</option>
+          <option value="high">High (best range)</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="vibrateOpt" checked> Vibration</label>
+      <label class="check"><input type="checkbox" id="leftFireOpt" checked> Fire button on both sides</label>
+      <button class="btn" id="testCamBtn">Test camera &amp; markers</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GAME ============ -->
+<section id="game" class="screen">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="overlay"></canvas>
+  <div id="scope" class="hidden"></div>
+  <div id="dmgFlash"></div>
+  <div id="muzzle"></div>
+
+  <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hitmark">✕</div>
+  <div id="targetName"></div>
+
+  <!-- top bar -->
+  <div id="topbar">
+    <div id="scoreL" class="score"></div>
+    <div id="timer">--:--</div>
+    <div id="scoreR" class="score"></div>
+  </div>
+  <div id="subbar"></div>
+  <div id="killfeed"></div>
+
+  <!-- player status -->
+  <div id="status">
+    <div id="hpBar"><div id="hpFill"></div><span id="hpText">100</span></div>
+    <div id="roleTag"></div>
+  </div>
+
+  <!-- center messages -->
+  <div id="bigMsg"></div>
+  <div id="toast"></div>
+  <div id="progress" class="hidden"><div id="progressFill"></div><span id="progressText"></span></div>
+
+  <!-- controls -->
+  <div id="controls">
+    <button id="fireL" class="fire">FIRE</button>
+    <div id="leftCol">
+      <button id="weaponBtn" class="ctl"><span id="weaponName">Rifle</span><small>switch</small></button>
+      <button id="scoreBtn" class="ctl">☰</button>
+    </div>
+    <div id="rightCol">
+      <div id="ammo"><b id="ammoNow">30</b>/<span id="ammoMax">30</span></div>
+      <button id="reloadBtn" class="ctl">⟳</button>
+      <button id="bombBtn" class="ctl bomb hidden">PLANT</button>
+    </div>
+    <button id="fireR" class="fire">FIRE</button>
+  </div>
+
+  <div id="dead" class="hidden">
+    <div class="dead-title">ELIMINATED</div>
+    <div id="deadBy"></div>
+    <div id="deadTimer"></div>
+  </div>
+
+  <div id="scoreboard" class="hidden"></div>
+  <div id="exitTest" class="hidden"><button class="btn" id="exitTestBtn">Back to lobby</button></div>
+</section>
+
+<!-- ============ GAME OVER ============ -->
+<section id="over" class="screen">
+  <div class="card center">
+    <h1 id="overTitle">GAME OVER</h1>
+    <div id="overBoard"></div>
+    <div id="overHost" class="row gap">
+      <button class="btn" id="lobbyBtn">Lobby</button>
+      <button class="btn primary big grow" id="againBtn">PLAY AGAIN</button>
+    </div>
+    <p id="overWait" class="muted small">Waiting for the host…</p>
+  </div>
+</section>
+
+<div id="rotateHint">Tip: hold the phone sideways for a wider view.</div>
+
+<script src="vendor/cv.js"></script>
+<script src="vendor/aruco.js"></script>
+<script src="vendor/dict-4x4-32.js"></script>
+<script src="js/config.js"></script>
+<script src="js/markers-lib.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

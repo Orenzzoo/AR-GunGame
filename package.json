@@ -1,0 +1,21 @@
+{
+  "name": "ar-gun-game",
+  "version": "1.0.0",
+  "description": "AR laser-tag for phones over a local hotspot: FFA, team 2v2-5v5, C4 bomb mode",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/detect.test.js && node test/game.test.js && node test/net.test.js",
+    "bots": "node test/bots.js 5"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0",
+    "ws": "^8.23.4"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}
